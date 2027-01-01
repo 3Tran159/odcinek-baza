@@ -119,8 +119,41 @@ def kierunek_z_tagu(kraj, t):
     return wspolny([round(k + 180) % 360 for k in ks])
 
 
+# Według listy Autorevue (2024) odcinkowy pomiar obejmuje te tunele w obie strony, a w mapie go nie ma.
+# Bramki są założone na wjeździe i wyjeździe z tunelu, więc prawdziwe mogą stać kawałek dalej.
+# Bindermichl (A7) pomijam: pomiar obejmuje też sąsiedni tunel, więc końce byłyby złe.
+TUNELE = [("A9", "Plabutsch"), ("S16", "Arlbergtunnel|Rosanna"), ("A22", "Kaiserm"), ("A2", "Ehrentaler"), ("B311", "Schmitten"), ("B311", "Schönberg")]
+
+
 def tunele(d):
-    return []
+    for ref, nazwa in TUNELE:
+        kraw = []
+        for t in d.get("tunele", []):
+            g = t["t"]
+            if g.get("ref") != ref or "Galerie" in g.get("tunnel:name", "") or not re.search(nazwa, g.get("name", "") + g.get("tunnel:name", "")):
+                continue
+            kraw.append((tuple(t["pocz"][0]), tuple(t["kon"][-1]), t["m"], t["pocz"], t["kon"]))
+            if g.get("oneway") != "yes":
+                kraw.append((tuple(t["kon"][-1]), tuple(t["pocz"][0]), t["m"], t["kon"][::-1], t["pocz"][::-1]))
+        pierwszy = 0
+        for _ in range(2):       # dwie nitki albo jedna w obie strony
+            def dalej(sciezka, byly):
+                naj = sciezka
+                for k in kraw:
+                    if k[0] == sciezka[-1][1] and k[1] not in byly:
+                        x = dalej(sciezka + [k], byly | {k[1]})
+                        if sum(e[2] for e in x) > sum(e[2] for e in naj):
+                            naj = x
+                return naj
+            naj = max((dalej([k], {k[0], k[1]}) for k in kraw), key=lambda x: sum(e[2] for e in x), default=[])
+            m = sum(e[2] for e in naj)
+            if m < 500 or m < pierwszy * 0.7:
+                break
+            pierwszy = pierwszy or m
+            kraw = [k for k in kraw if k not in naj]
+            a, b = naj[0], naj[-1]
+            limity = [limit(t["t"]) for t in d["tunele"] if t["t"].get("ref") == ref and re.search(nazwa, t["t"].get("name", "") + t["t"].get("tunnel:name", ""))]
+            yield [*(round(x * 1e5) for x in a[0]), kierunek(a[3]), *(round(x * 1e5) for x in b[1]), kierunek(b[4], True), m, collections.Counter(limity).most_common(1)[0][0]]
 
 
 def fotoradary_kraju(kraj, d, bramki):
